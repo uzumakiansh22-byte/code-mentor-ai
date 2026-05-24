@@ -1,0 +1,15 @@
+# Web framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+
+# Environment variables
+python-dotenv>=1.0.0
+pydantic-settings>=2.6.0
+
+# AI - OpenRouter (OpenAI-compatible API)
+openai>=1.0.0
+
+# Static analysis (Python)
+pylint>=3.3.0
+flake8>=7.1.0
+bandit>=1.8.0
