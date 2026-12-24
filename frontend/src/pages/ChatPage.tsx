@@ -4,6 +4,7 @@ import { FiChevronLeft, FiSend } from "react-icons/fi";
 import { ChatSidebar } from "../components/chat/ChatSidebar";
 import { ErrorAlert } from "../components/common/ErrorAlert";
 import { useChat } from "../hooks/useChat";
+import { NEW_CHAT_EVENT } from "../utils/chatEvents";
 
 export function ChatPage() {
   const [message, setMessage] = useState("");
@@ -15,14 +16,26 @@ export function ChatPage() {
     activeId,
     setActiveId,
     newChat,
+    renameChat,
+    deleteChat,
     sendMessage,
     loading,
+    historyLoading,
     error,
+    isAuthenticated,
   } = useChat();
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeSession?.messages, loading]);
+    if (activeSession?.messages.length) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [activeSession?.id, activeSession?.messages.length, loading]);
+
+  useEffect(() => {
+    const resetInput = () => setMessage("");
+    window.addEventListener(NEW_CHAT_EVENT, resetInput);
+    return () => window.removeEventListener(NEW_CHAT_EVENT, resetInput);
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -37,9 +50,12 @@ export function ChatPage() {
         sessions={sessions}
         activeId={activeId}
         collapsed={collapsed}
+        loading={historyLoading}
         onToggle={() => setCollapsed((current) => !current)}
         onNewChat={newChat}
         onSelect={setActiveId}
+        onRename={renameChat}
+        onDelete={(id) => void deleteChat(id)}
       />
       <div className="grid gap-6 lg:pl-24">
         <div className="glass-panel rounded-3xl p-6">
@@ -53,7 +69,7 @@ export function ChatPage() {
             <button
               type="button"
               onClick={newChat}
-              className="hidden rounded-full border border-white/10 bg-white/10 px-4 py-2 text-sm text-white transition hover:border-moss-300/40 md:inline-flex"
+              className="inline-flex rounded-full border border-white/10 bg-white/10 px-3 py-2 text-xs text-white transition hover:border-moss-300/40 sm:px-4 sm:text-sm"
             >
               New chat
             </button>
@@ -63,7 +79,11 @@ export function ChatPage() {
         <div className="glass-panel min-h-[620px] rounded-3xl p-4 md:p-6">
           {error ? <ErrorAlert message={error} /> : null}
           <div className="mb-4 h-[460px] space-y-4 overflow-auto pr-1">
-            {activeSession?.messages.length ? (
+            {historyLoading && !activeSession?.messages.length ? (
+              <div className="grid h-full place-items-center text-sm text-white/50">
+                Loading saved conversation...
+              </div>
+            ) : activeSession?.messages.length ? (
               activeSession.messages.map((chatMessage) => (
                 <motion.div
                   key={chatMessage.id}
@@ -86,7 +106,11 @@ export function ChatPage() {
               <div className="grid h-full place-items-center text-center text-white/50">
                 <div>
                   <FiChevronLeft className="mx-auto mb-4 text-3xl text-moss-100/70" />
-                  <p>Start a mentor conversation. Chats are stored locally.</p>
+                  <p>
+                    {isAuthenticated
+                      ? "Start a mentor conversation. Your chats are saved to your account."
+                      : "Start a mentor conversation. Sign in to save chats across sessions."}
+                  </p>
                 </div>
               </div>
             )}

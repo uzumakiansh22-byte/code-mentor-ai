@@ -1,0 +1,302 @@
+CodeMentor AI - Project Work Log
+================================
+
+Date: 2026-12-19
+
+1. Initial project inspection
+-----------------------------
+- Read the project README, run.ps1, setup.ps1, frontend package.json,
+  backend requirements, backend main application, routes, services, and
+  frontend pages/components.
+- Confirmed the project is a React/Vite frontend with a FastAPI backend.
+- Confirmed the frontend runs on port 5173 and the backend runs on port 8000.
+- Created backend/.venv and installed the Python requirements.
+
+2. Server startup and monitoring
+--------------------------------
+- Started the Vite frontend at:
+  http://127.0.0.1:5173/
+- Started the FastAPI/Uvicorn backend at:
+  http://127.0.0.1:8000/
+- Verified /health returned:
+  {"status":"healthy","app":"CodeMentor AI"}
+- Verified the frontend returned HTTP 200.
+- Monitored backend and frontend logs for CORS errors, provider errors,
+  rate limits, crashes, and fallback activity.
+
+3. CORS issue fixed
+-------------------
+- Found that the frontend used http://127.0.0.1:5173 while the backend only
+  allowed http://localhost:5173.
+- Added both localhost and 127.0.0.1 frontend origins to the backend CORS
+  configuration.
+- Verified the OPTIONS preflight request returned HTTP 200.
+
+4. AI provider migration
+------------------------
+- Removed the OpenRouter-only implementation.
+- Added a provider-agnostic backend service at:
+  backend/utils/ai_service.py
+- Gemini is now the primary AI provider.
+- NVIDIA Nemotron is now the fallback provider.
+- Both providers use OpenAI-compatible API clients.
+- Provider switching is controlled through environment variables instead of
+  route code.
+
+Provider configuration:
+
+  PRIMARY_AI_PROVIDER=gemini
+  ENABLE_AI_FALLBACK=true
+  GEMINI_API_KEY=your_real_gemini_key
+  GEMINI_MODEL=gemini-flash-latest
+  GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+  NVIDIA_API_KEY=your_real_nvidia_key
+  NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+  NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
+
+To switch the primary provider later, change:
+
+  PRIMARY_AI_PROVIDER=nvidia
+
+The service automatically tries the next configured provider when the primary
+provider has a timeout, connection failure, rate limit, provider error, empty
+response, or invalid JSON response.
+
+5. Provider reliability fixes
+-----------------------------
+- Updated Gemini from the unavailable/deprecated gemini-2.5-flash configuration
+  to gemini-flash-latest.
+- Removed forced response_format JSON mode because it caused compatibility
+  problems with some NVIDIA Nemotron model variants.
+- Added strict JSON instructions in prompts and retained backend JSON parsing
+  and repair logic.
+- Disabled Nemotron thinking mode for concise structured responses using:
+  chat_template_kwargs.enable_thinking=false
+- Tested Gemini directly through /api/explain and received HTTP 200 with a
+  valid explanation response.
+- Tested NVIDIA as the primary provider on a temporary test server and received
+  HTTP 200 with a valid explanation response.
+
+6. Database and history cleanup
+-------------------------------
+- Removed the unused backend history route because no database is connected.
+- Removed MongoDB configuration and startup warnings from the backend settings.
+- Removed the unused frontend history service and useHistory hook.
+- Removed persistent localStorage chat-session saving.
+- Chat sessions now remain in memory for the current browser session only.
+- Updated the chat UI text to clarify that chats are session-only.
+
+7. Frontend and API updates
+---------------------------
+- Updated frontend API types from openrouter/groq provider fields to the
+  provider-neutral ai field.
+- Updated ResultsPanel error handling to use the new ai provider status.
+- Updated route descriptions, README documentation, environment templates,
+  and backend error messages.
+- Removed the old OpenRouter service and obsolete history files.
+
+8. Validation completed
+-----------------------
+- Frontend production build passed successfully with npm run build.
+- Backend syntax compilation passed.
+- Backend import check passed with provider keys supplied through environment
+  variables.
+- Backend health endpoint returned HTTP 200.
+- Frontend returned HTTP 200.
+- CORS preflight returned HTTP 200.
+- Gemini explanation endpoint returned HTTP 200.
+- NVIDIA-primary explanation test returned HTTP 200.
+
+9. Current server notes
+-----------------------
+- The normal frontend URL is:
+  http://127.0.0.1:5173/
+- The normal backend URL is:
+  http://127.0.0.1:8000/
+- The latest monitored analysis showed Gemini processing explanation and
+  optimization successfully, while one interview request encountered a Gemini
+  connection error and correctly activated the NVIDIA fallback.
+- No API keys are stored in this work log.
+- Keep API keys only in backend/.env or deployment environment variables.
+- For Vercel deployment, store GEMINI_API_KEY and NVIDIA_API_KEY as server-side
+  environment variables and never expose them in frontend Vite variables.
+
+10. Non-blocking warning
+------------------------
+- Vite reports that the local Browserslist/caniuse-lite database is outdated.
+  This does not prevent the frontend from running or building.
+
+
+Date: 2026-12-24 (Audit & AI Provider Reliability Fixes)
+=======================================================
+
+11. API credential & model diagnosis
+------------------------------------
+- Verified both API keys load cleanly from backend/.env without exposing them:
+  - Gemini OpenAI /models returned HTTP 200 (75 models) and native /v1beta/models returned HTTP 200.
+  - NVIDIA /models returned HTTP 200 (33 models).
+- Root cause of Gemini failures:
+  - gemini-flash-latest returned HTTP 503 UNAVAILABLE (high demand) on 3/4 calls and HTTP 429 on 1/4 calls.
+  - gemini-2.5-flash and gemini-2.5-flash-lite returned HTTP 404 (no longer available to new users).
+  - Switched GEMINI_MODEL in backend/.env, backend/.env.example, and settings.py default to gemini-3.5-flash-lite (verified 1.6s-5.8s with valid JSON).
+- Confirmed NVIDIA nemotron-3.5-lightning-30b-a3b requires chat_template_kwargs.enable_thinking=false
+  (without it, all completion tokens are consumed by reasoning_content and content is None).
+
+12. Code fixes implemented
+--------------------------
+- backend/utils/ai_service.py:
+  - Reused one OpenAI client per provider with max_retries=0 and configurable ai_request_timeout (35s).
+  - Distinguished APITimeoutError from APIConnectionError and added 403/404 status messages.
+  - Enabled guarded response_format={"type":"json_object"} on both Gemini and NVIDIA with automatic single retry without response_format if a model rejects it with HTTP 400.
+  - Kept chat_template_kwargs.enable_thinking=false for NVIDIA.
+  - Increased max_tokens (interview: 1600, optimization: 2000, mentor_chat: 1000).
+  - Added strict payload validation and reliable JSON-parse-failure fallback across all sections (fixes interview invalid JSON silently skipping fallback).
+  - Improved structured logging and multi-provider error aggregation.
+- backend/utils/ai_helpers.py:
+  - Added extract_json_object() trying direct json.loads() before stripping <think> blocks, outer fences, prose, or trailing commas (preserves embedded ``` inside JSON strings).
+- backend/utils/exceptions.py:
+  - Added configurable service field (default "ai") on GeminiServiceError.
+- backend/routes/common.py:
+  - Added HTTP mappings for timeout (504) and provider_unavailable (503).
+- backend/routes/analyze.py:
+  - Parallelized static analysis + AI tasks with asyncio.gather(..., return_exceptions=True).
+  - Added backward-compatible providers.ai_sections map.
+- backend/routes/interview.py:
+  - Implemented active POST /api/interview route.
+- backend/main.py:
+  - Configured INFO logging format when root logger has no handlers.
+- frontend/src/services/api.ts:
+  - Fixed getBackendMessage() to unwrap FastAPI detail.error.message envelopes.
+- setup.ps1 & README.md:
+  - Updated setup.ps1 check from OPENROUTER_API_KEY to GEMINI_API_KEY/NVIDIA_API_KEY.
+  - Updated README.md model examples and /api/interview route status.
+
+13. Validation completed
+------------------------
+- Backend compileall check passed.
+- Unit tests passed (7/7): JSON extraction/repair, interview invalid JSON fallback, empty schema fallback, timeout/503/504 mapping, response_format 400 retry, empty response retry.
+- Gemini-only live suite passed (4/4): explain_code (2.35s), interview (2.90s), optimize_code (1.67s), mentor_chat (5.81s).
+- NVIDIA-only live suite passed (4/4): explain_code (5.24s), interview (8.32s), optimize_code (3.40s), mentor_chat (1.40s).
+- Live automatic fallback passed (5/5, forced Gemini 404 -> NVIDIA): explain_code (8.19s), interview_1 (5.94s), interview_2 (11.65s), optimize_code (7.41s), mentor_chat (7.15s).
+- Live FastAPI server tests passed: /health (200), CORS OPTIONS (200), /api/bugs (200), /api/explain (200), /api/interview (200), /api/optimize (200), /api/chat (200), /api/analyze parallel (200 in 7.98s, partial=False), empty code (422).
+- Frontend production build (tsc -b && vite build) passed.
+- Full audit report saved to PROJECT_AUDIT.md.
+
+
+Date: 2026-12-24 (Supabase PostgreSQL & Auth Integration)
+==========================================================
+
+14. Database schema & migration created
+---------------------------------------
+- Created backend/database/migrations/001_initial_schema.sql (idempotent) with:
+  - Tables: profiles, conversations, chat_messages, code_analysis, search_history
+  - Primary keys, foreign keys, NOT NULL & CHECK constraints, timestamps, indexes
+  - Composite FK (conversation_id, user_id) on chat_messages preventing cross-user message injection
+  - Triggers: set_updated_at(), touch_conversation_updated_at(), handle_new_user() on auth.users
+  - RLS enabled on all 5 tables; anon revoked; authenticated-only own-row SELECT/INSERT/UPDATE/DELETE policies
+- Created DATABASE_SETUP.md with project setup, credential lookup, env configuration,
+  SQL migration execution, verification queries, and local connection testing steps.
+
+15. Backend Supabase integration implemented
+--------------------------------------------
+- Installed official supabase Python SDK (supabase 2.34.3) and added to backend/requirements.txt.
+- Added optional Supabase env settings in backend/config/settings.py (startup remains healthy without them).
+- Created backend/database/:
+  - client.py: DatabaseError, auth client, user-scoped PostgREST client (enforces RLS via caller JWT), check_database_health()
+  - auth.py: get_current_user() (strict) & get_optional_user() (guest-safe, rejects spoofed headers)
+  - repository.py: DatabaseRepository CRUD for profiles, conversations, chat_messages, code_analysis, search_history
+- Added routes:
+  - GET /health/db (returns healthy 200 or not_configured/unreachable 503)
+  - /api/conversations (list, create, get with messages, rename, delete, list/create messages)
+  - /api/history (profile get/update, code_analysis CRUD, activity/search_history list)
+- Wired optional best-effort persistence into POST /api/analyze and POST /api/chat for authenticated users only.
+- Preserved Gemini primary + NVIDIA fallback configuration and AI prompts unchanged.
+
+16. Frontend Supabase Auth & persistence implemented
+----------------------------------------------------
+- Installed @supabase/supabase-js in frontend/.
+- Created frontend/src/lib/supabase.ts (anon key only; graceful guest mode when unconfigured).
+- Created frontend/src/hooks/useAuth.tsx and frontend/src/components/auth/AuthModal.tsx matching existing glassmorphism theme.
+- Added Sign In / Sign Out control to Navbar.tsx and wrapped App.tsx with AuthProvider + AuthModal.
+- Updated frontend/src/services/api.ts to attach Bearer JWT via interceptor and call conversation/history endpoints.
+- Updated useChat.ts, ChatSidebar.tsx, and ChatPage.tsx for persistent conversations, lazy message loading, and delete support.
+- Updated HomePage.tsx to show Saved Analysis History (view, load, delete) when signed in.
+- Updated backend/.env.example, frontend/.env.example, and .gitignore.
+
+17. Validation completed
+------------------------
+- Backend compileall passed.
+- Unit & route tests passed (test_supabase_unit.py): 15 routes registered, /health 200,
+  /health/db 503 (not_configured), fail-closed 503/401 checks, repository CRUD & cross-user isolation checks.
+- AI service regression tests passed (test_unit_ai_service.py).
+- Frontend production build (tsc -b && vite build) passed.
+- Live Supabase DB connection tests BLOCKED pending manual user setup of SUPABASE_URL and
+  SUPABASE_ANON_KEY in backend/.env and VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY in frontend/.env,
+  plus executing backend/database/migrations/001_initial_schema.sql in the Supabase SQL Editor.
+
+Date: 2026-12-24 (Supabase live verification & browser smoke test)
+===============================================================
+
+18. Live Supabase and application verification
+----------------------------------------------
+- Corrected Supabase project URL was verified in both backend/.env and frontend/.env without printing values.
+- Reloaded the backend and frontend using the existing project configuration.
+- `/health` returned HTTP 200.
+- `/health/db` returned HTTP 200 with Supabase Auth and REST reachable.
+- Protected conversation/history routes rejected unauthenticated requests with HTTP 401.
+- Invalid Bearer token validation returned HTTP 401.
+- Live Gemini requests passed for explain, optimize, interview, mentor chat, and full analysis.
+- Controlled in-memory Gemini connection failure successfully fell back to NVIDIA and returned a successful response.
+- Frontend production build passed again after the environment correction.
+- Browser smoke test reached the backend: CORS `OPTIONS /api/analyze` returned HTTP 200 and `POST /api/analyze` returned HTTP 200.
+- No new backend or frontend server errors were observed during the monitored browser test.
+
+19. Remaining manual coverage
+-----------------------------
+- Authenticated conversation/message persistence, analysis-history CRUD, sign-in/sign-out, and cross-user isolation remain pending a manually created dedicated Supabase test account.
+- Live visual browser inspection was limited by the local browser automation surface being unavailable; HTTP, build, and server-log checks passed.
+
+Date: 2026-12-24 (Supabase Publishable key correction)
+=======================================================
+
+20. Supabase browser-key security fix
+-------------------------------------
+- Found both frontend/.env VITE_SUPABASE_ANON_KEY and backend/.env SUPABASE_ANON_KEY using Supabase Secret keys.
+- Corrected configuration now classifies both variables as Supabase Publishable keys; no key values were printed.
+- Verified frontend/src/lib/supabase.ts reads only VITE_SUPABASE_ANON_KEY.
+- Verified backend Supabase clients use SUPABASE_ANON_KEY plus the verified caller JWT for user-scoped requests.
+- No RLS policies, database schema, or unrelated functionality were changed.
+- Rebuilt the frontend and confirmed the generated bundle contains the Publishable key, not the old Secret key.
+- Restarted both local servers.
+- `/health`: HTTP 200.
+- `/health/db`: HTTP 200 with Supabase reachable.
+- Non-creating invalid signup probe: HTTP 422, no secret-key error.
+- Non-creating invalid login probe: HTTP 400, no secret-key error.
+- Successful account signup/login was not performed because no test account was created.
+
+Date: 2026-12-24 (Conversation management & fresh-session UX)
+==============================================================
+
+21. Chat and navigation changes
+------------------------------
+- Added inline conversation renaming in frontend/src/components/chat/ChatSidebar.tsx with save/cancel controls, empty-title validation, and visible rename errors.
+- Reused codeMentorApi.renameConversation() so authenticated titles persist through the existing Supabase conversations table.
+- Added frontend/src/utils/chatEvents.ts for a shared New Chat reset event.
+- Updated frontend/src/hooks/useChat.ts to reset active chat state, clear loading/errors, preserve prior conversations, and guard stale conversation/message/AI responses with request generations.
+- Stale conversation creation is cleaned up if New Chat is clicked while the request is pending.
+- Updated frontend/src/hooks/useAnalysis.ts to clear analysis state and ignore late analysis responses after a New Chat reset.
+- Updated HomePage.tsx to restore starter code/language, clear selected analysis/results/errors, and reset result-panel selection on New Chat.
+- Updated ChatPage.tsx and ChatSidebar.tsx to clear message/search/rename UI state on New Chat.
+- Kept the New Chat action available at mobile widths in ChatPage.tsx.
+- Removed initial chatbot auto-scroll by scrolling only when an active conversation has messages; intentional analysis/history scrolling remains unchanged.
+- No backend, authentication, RLS, database schema, AI provider, or fallback code was modified.
+
+22. Validation
+--------------
+- Backend `python -m compileall -q backend`: PASS.
+- Frontend `npm --prefix frontend run build`: PASS.
+- Backend `/health`: PASS (HTTP 200).
+- Frontend HTTP response: PASS (HTTP 200).
+- Protected conversation route without auth: PASS (HTTP 401).
+- Source assertions: rename API wiring, New Chat event reset, async generation guards, and initial-scroll guard all present.
+- Browser visual/authenticated CRUD journeys remain pending because no authenticated test account/browser automation profile was supplied; no real data was created or deleted.

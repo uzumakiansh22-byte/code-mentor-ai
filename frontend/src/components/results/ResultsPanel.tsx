@@ -232,8 +232,8 @@ export function ResultsPanel({ result, language = "plaintext" }: ResultsPanelPro
         <p className="mb-2 text-xs uppercase tracking-[0.28em] text-moss-100/70">
           Explanation
         </p>
-        {result.providers?.groq === "failed" && !result.explanation.summary ? (
-          <SectionError message={result.errors?.groq} />
+        {result.providers?.ai === "failed" && !result.explanation.summary ? (
+          <SectionError message={result.errors?.ai} />
         ) : (
           <>
             <h2 className="mb-4 text-2xl font-semibold text-white">
@@ -290,29 +290,29 @@ export function ResultsPanel({ result, language = "plaintext" }: ResultsPanelPro
           )
         ) : null}
         {active === "optimization" ? (
-          result.providers?.openrouter === "failed" ? (
-            <SectionError message={result.errors?.openrouter} />
+          result.providers?.ai === "failed" ? (
+            <SectionError message={result.errors?.ai} />
           ) : (
             <OptimizationSection optimization={result.optimization} language={language} />
           )
         ) : null}
         {active === "complexity" ? (
-          result.providers?.openrouter === "failed" ? (
-            <SectionError message={result.errors?.openrouter} />
+          result.providers?.ai === "failed" ? (
+            <SectionError message={result.errors?.ai} />
           ) : (
             <ComplexitySection complexity={result.optimization.complexity_comparison} />
           )
         ) : null}
         {active === "flowchart" ? (
-          result.providers?.openrouter === "failed" ? (
-            <SectionError message={result.errors?.openrouter} />
+          result.providers?.ai === "failed" ? (
+            <SectionError message={result.errors?.ai} />
           ) : (
             <FlowchartSection syntax={result.optimization.flowchart_syntax} />
           )
         ) : null}
         {active === "interview" ? (
-          result.providers?.openrouter === "failed" && !interviewData.questions.length ? (
-            <SectionError message={result.errors?.openrouter} />
+          result.providers?.ai === "failed" && !interviewData.questions.length ? (
+            <SectionError message={result.errors?.ai} />
           ) : (
             <InterviewSection interview={interviewData} />
           )

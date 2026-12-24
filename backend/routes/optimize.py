@@ -1,5 +1,5 @@
 """
-POST /api/optimize - optimize code using OpenRouter.
+POST /api/optimize - optimize code using the configured AI providers.
 
 Request body: { "language": "python", "code": "..." }
 """
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/optimize", tags=["Optimize"])
     "",
     summary="Optimize code",
     description=(
-        "Send code to OpenRouter and receive optimized code, "
+        "Send code to Gemini with NVIDIA fallback and receive optimized code, "
         "improvements, and complexity comparison."
     ),
 )
@@ -25,7 +25,7 @@ def optimize_code(request: OptimizeRequest) -> dict:
     """
     Flow:
         1. Validate language + code (Pydantic)
-        2. Call OpenRouter optimize_code()
+        2. Call the configured AI provider optimize_code()
         3. Return optimized code, improvements, and complexity comparison
     """
     try:
@@ -35,7 +35,7 @@ def optimize_code(request: OptimizeRequest) -> dict:
         raise gemini_error_to_http(exc) from exc
     except Exception as exc:
         raise internal_server_error(
-            "gemini",
+            "ai",
             "An unexpected error occurred while optimizing code.",
             exc,
         ) from exc

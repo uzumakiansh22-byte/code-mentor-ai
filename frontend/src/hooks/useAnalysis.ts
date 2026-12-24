@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { codeMentorApi } from "../services/api";
 import type { AnalyzeResponse, CodeRequest } from "../types/api";
 
@@ -6,22 +6,39 @@ export function useAnalysis() {
   const [data, setData] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestGeneration = useRef(0);
 
   const analyze = useCallback(async (payload: CodeRequest) => {
+    const generation = requestGeneration.current;
     setLoading(true);
     setError(null);
     try {
       const response = await codeMentorApi.analyze(payload);
-      setData(response);
-      return response;
+      if (requestGeneration.current === generation) {
+        setData(response);
+        return response;
+      }
+      return null;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Analysis failed.";
-      setError(message);
-      throw err;
+      if (requestGeneration.current === generation) {
+        setError(message);
+        throw err;
+      }
+      return null;
     } finally {
-      setLoading(false);
+      if (requestGeneration.current === generation) {
+        setLoading(false);
+      }
     }
   }, []);
 
-  return { data, loading, error, analyze, setError };
+  const reset = useCallback(() => {
+    requestGeneration.current += 1;
+    setData(null);
+    setLoading(false);
+    setError(null);
+  }, []);
+
+  return { data, loading, error, analyze, reset, setError };
 }

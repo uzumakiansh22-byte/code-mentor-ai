@@ -1,9 +1,10 @@
-from functools import lru_cache
-from utils.openrouter_service import OpenRouterService
+"""Compatibility exports for the provider-agnostic AI service."""
 
-class GeminiService(OpenRouterService):
-    pass
+from utils.ai_service import AIService, get_ai_service
 
-@lru_cache
-def get_gemini_service() -> GeminiService:
-    return GeminiService()
+GeminiService = AIService
+
+
+def get_gemini_service() -> AIService:
+    """Keep existing route imports working while using Gemini/NVIDIA routing."""
+    return get_ai_service()

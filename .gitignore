@@ -18,8 +18,13 @@ venv/
 
 # FastAPI / backend
 backend/venv/
+backend/.venv/
 backend/__pycache__/
 backend/.env
+backend/.env.bak
+frontend/.env
+frontend/.env.bak
+.runtime/
 
 # Node / React / Vite
 node_modules/

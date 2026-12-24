@@ -6,8 +6,11 @@ uvicorn[standard]>=0.32.0
 python-dotenv>=1.0.0
 pydantic-settings>=2.6.0
 
-# AI - OpenRouter (OpenAI-compatible API)
+# AI - Gemini and NVIDIA use OpenAI-compatible endpoints
 openai>=1.0.0
+
+# Database & Auth - Supabase PostgreSQL
+supabase>=2.0.0
 
 # Static analysis (Python)
 pylint>=3.3.0

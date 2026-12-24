@@ -1,10 +1,14 @@
 import axios, { AxiosError } from "axios";
+import { supabase } from "../lib/supabase";
 import type {
   AnalyzeResponse,
   ApiErrorDetail,
   BugsResponse,
+  ChatMessageRecord,
   ChatRequest,
+  CodeAnalysisRecord,
   CodeRequest,
+  ConversationRecord,
   MentorChatResponse,
   OptimizeResponse,
 } from "../types/api";
@@ -17,6 +21,18 @@ export const api = axios.create({
     "Content-Type": "application/json",
   },
   timeout: 120000,
+});
+
+api.interceptors.request.use(async (config) => {
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) {
+      config.headers = config.headers ?? {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
 });
 
 export class BackendApiError extends Error {
@@ -32,18 +48,22 @@ export class BackendApiError extends Error {
 }
 
 function getBackendMessage(error: AxiosError): string {
-  const detail = error.response?.data as ApiErrorDetail | string | undefined;
+  const data = error.response?.data as (ApiErrorDetail & { detail?: ApiErrorDetail | string }) | string | undefined;
 
-  if (typeof detail === "string") {
-    return detail;
+  if (typeof data === "string") {
+    return data;
   }
 
-  if (detail?.error?.message) {
-    return detail.error.message;
+  if (data?.error?.message) {
+    return data.error.message;
   }
 
-  if (typeof (detail as { detail?: unknown })?.detail === "string") {
-    return (detail as { detail: string }).detail;
+  if (typeof data?.detail === "string") {
+    return data.detail;
+  }
+
+  if (data?.detail && typeof data.detail === "object" && data.detail.error?.message) {
+    return data.detail.error.message;
   }
 
   return error.message;
@@ -80,5 +100,47 @@ export const codeMentorApi = {
 
   bugs(payload: CodeRequest) {
     return request<BugsResponse>(api.post("/bugs", payload));
+  },
+
+  listConversations() {
+    return request<{ success: boolean; conversations: ConversationRecord[] }>(
+      api.get("/conversations"),
+    );
+  },
+
+  createConversation(title = "New mentor chat") {
+    return request<{ success: boolean; conversation: ConversationRecord }>(
+      api.post("/conversations", { title }),
+    );
+  },
+
+  renameConversation(conversationId: string, title: string) {
+    return request<{ success: boolean; conversation: ConversationRecord }>(
+      api.patch(`/conversations/${conversationId}`, { title }),
+    );
+  },
+
+  deleteConversation(conversationId: string) {
+    return request<{ success: boolean; deleted: boolean; id: string }>(
+      api.delete(`/conversations/${conversationId}`),
+    );
+  },
+
+  listMessages(conversationId: string) {
+    return request<{ success: boolean; messages: ChatMessageRecord[] }>(
+      api.get(`/conversations/${conversationId}/messages`),
+    );
+  },
+
+  listAnalyses(limit = 20) {
+    return request<{ success: boolean; analyses: CodeAnalysisRecord[] }>(
+      api.get(`/history/analyses?limit=${limit}`),
+    );
+  },
+
+  deleteAnalysis(analysisId: string) {
+    return request<{ success: boolean; deleted: boolean; id: string }>(
+      api.delete(`/history/analyses/${analysisId}`),
+    );
   },
 };

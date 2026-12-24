@@ -1,448 +1,255 @@
 # CodeMentor AI
 
-CodeMentor AI is a full-stack AI-powered code analysis tool. Users can paste source code into a web editor, choose a language, and receive structured guidance from a FastAPI backend powered by OpenRouter.
+CodeMentor AI is a full-stack code learning assistant. Users can analyze source code, ask follow-up questions, review saved analyses, and manage persistent mentor conversations when signed in.
 
-The application helps users generate:
+The latest local project is the source of truth for this repository. The URLs below are verified local development URLs, not deployment claims:
 
-- Code explanations
-- Bug, style, and security issue detection
-- Code optimization suggestions
-- Interview questions based on submitted code
-- Complexity analysis
-- Flowchart or visual guidance when the AI response includes flowchart syntax
+- Frontend: `http://127.0.0.1:5173`
+- Backend: `http://127.0.0.1:8000`
+- Backend health: `http://127.0.0.1:8000/health`
+- Supabase health: `http://127.0.0.1:8000/health/db`
 
 ## Features
 
-- Code input editor with language selection
-- Analyze button connected to the backend
-- AI explanation generation
-- Bug, style, and security issue detection
-- Code optimization suggestions
-- Interview question generation based on submitted code
-- Sidebar and panel-based result sections
-- Expandable / selectable result sections
-- Normal text rendering for explanations, findings, recommendations, and interview answers
-- Code blocks only for actual source code or optimized code
-- OpenRouter-powered AI backend using the OpenAI-compatible SDK
-- Section-level error handling so one failed AI section does not crash the whole analysis
-- Mentor chat interface with local chat history
-- CORS configured for local Vite development
+- Code explanation, bug/security/style analysis, optimization, complexity comparison, flowchart syntax, and interview questions.
+- AI mentor chat with optional code and previous-analysis context.
+- Gemini as the primary AI provider with NVIDIA Nemotron fallback.
+- Supabase Auth sign-up, sign-in, session persistence, and sign-out.
+- Persistent conversations and chat messages for authenticated users.
+- Inline conversation renaming with validation and Supabase persistence.
+- New Chat reset that clears active chat, editor, analysis, search, errors, and temporary UI state without deleting saved history.
+- Saved code-analysis history for authenticated users.
+- Python static analysis through pylint, flake8, and bandit; other languages use the AI analysis path.
+- Responsive glassmorphism UI built with React, Tailwind CSS, Framer Motion, and Monaco Editor.
 
-## Tech Stack
+## Architecture
 
-| Layer | Technology |
+```text
+React + Vite frontend
+        |
+        | Axios API calls + Supabase Auth session JWT
+        v
+FastAPI backend
+  |             \
+  |              \ OpenAI-compatible AI providers
+  |                Gemini primary -> NVIDIA fallback
+  v
+Supabase Auth + PostgREST
+        |
+        v
+PostgreSQL tables protected by RLS
+profiles, conversations, chat_messages,
+code_analysis, search_history
+```
+
+The frontend uses the Supabase Publishable key through the existing variable name `VITE_SUPABASE_ANON_KEY`. The backend uses the Publishable key through `SUPABASE_ANON_KEY`, validates incoming Supabase Bearer tokens, and creates user-scoped PostgREST clients carrying the verified caller JWT. The backend does not trust a frontend-supplied `user_id`.
+
+## Technology stack
+
+| Layer | Technologies |
 | --- | --- |
-| Frontend | React 19, TypeScript, Vite |
-| Styling | Tailwind CSS, custom CSS |
-| UI/Animation | Framer Motion, React Icons, react-intersection-observer |
-| Editor | Monaco Editor via `@monaco-editor/react` |
-| HTTP Client | Axios |
-| Backend | Python, FastAPI, Uvicorn |
-| Validation/Settings | Pydantic, pydantic-settings, python-dotenv |
-| AI SDK | OpenAI Python SDK with OpenRouter-compatible API |
-| Static Analysis | pylint, flake8, bandit |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, Framer Motion, Monaco Editor, Axios |
+| Backend | Python, FastAPI, Uvicorn, Pydantic Settings |
+| Authentication/database | Supabase Auth, Supabase Python SDK, PostgreSQL, PostgREST, Row Level Security |
+| AI | OpenAI-compatible Python client, Gemini, NVIDIA Nemotron |
+| Static analysis | pylint, flake8, bandit |
 
-## AI Provider
-
-CodeMentor AI uses OpenRouter only.
-
-Default free model:
-
-```env
-OPENROUTER_MODEL=openrouter/free
-```
-
-Optional paid model for better JSON reliability and code reasoning:
-
-```env
-OPENROUTER_MODEL=openai/gpt-4.1-mini
-```
-
-Free OpenRouter models are useful for testing, but they may return weaker, incomplete, empty, or invalid JSON responses. Paid models are generally more stable for structured code analysis.
-
-## Folder Structure
-
-Actual project structure:
+## Project structure
 
 ```text
 code mentor/
 ├── backend/
-│   ├── config/
-│   │   ├── exceptions.py
-│   │   └── settings.py
-│   ├── middleware/
-│   ├── models/
-│   ├── routes/
-│   │   ├── __init__.py
-│   │   ├── analyze.py
-│   │   ├── bugs.py
-│   │   ├── chatbot.py
-│   │   ├── common.py
-│   │   ├── explain.py
-│   │   ├── health.py
-│   │   ├── history.py
-│   │   ├── interview.py
-│   │   └── optimize.py
-│   ├── utils/
-│   │   ├── ai_helpers.py
-│   │   ├── analyzer.py
-│   │   ├── exceptions.py
-│   │   ├── gemini_service.py
-│   │   └── openrouter_service.py
+│   ├── config/                 Settings and configuration errors
+│   ├── database/               Supabase client, auth, repository, migration
+│   │   └── migrations/
+│   ├── models/                 Legacy/shared model definitions
+│   ├── routes/                 FastAPI health, AI, chat, conversation, history routes
+│   ├── utils/                  AI service, parsing, static analysis, exceptions
 │   ├── .env.example
 │   ├── main.py
 │   └── requirements.txt
-├── docs/
 ├── frontend/
 │   ├── public/
 │   ├── src/
-│   │   ├── animations/
-│   │   ├── components/
-│   │   ├── hooks/
-│   │   ├── layouts/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── styles/
-│   │   ├── types/
-│   │   └── utils/
+│   │   ├── components/         Auth, chat, editor, layout, results, shared UI
+│   │   ├── hooks/              Auth, analysis, chat state
+│   │   ├── layouts/            Navigation
+│   │   ├── lib/                Supabase browser client
+│   │   ├── pages/              Home and mentor chat pages
+│   │   ├── services/           Backend API client
+│   │   ├── types/              TypeScript API contracts
+│   │   └── utils/              UI events and helpers
 │   ├── .env.example
-│   ├── index.html
 │   ├── package.json
-│   ├── tailwind.config.js
-│   ├── tsconfig.json
 │   └── vite.config.ts
-├── .gitignore
-├── README.md
-└── render.yaml
+├── DATABASE_SETUP.md
+├── PROJECT_AUDIT.md
+├── PROJECT_WORK_LOG.txt
+├── run.ps1
+├── setup.ps1
+└── README.md
 ```
 
-## Prerequisites
+## Local installation
 
-- Python 3.10+
-- Node.js 18+
-- npm
-- OpenRouter API key
+Prerequisites: Python 3.10+, Node.js 18+, npm, a Gemini API key and/or NVIDIA API key, and a Supabase project for authentication and persistence.
 
-## Environment Variables
+On Windows:
 
-Create a backend environment file by copying:
+```powershell
+.\setup.ps1
+.\run.ps1
+```
+
+Or install manually:
 
 ```powershell
 cd backend
-copy .env.example .env
-```
-
-Required backend `.env` values:
-
-```env
-OPENROUTER_API_KEY=your_openrouter_api_key_here
-OPENROUTER_MODEL=openrouter/free
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-```
-
-Optional:
-
-```env
-MONGODB_URI=
-```
-
-Notes:
-
-- Do not commit `.env`.
-- Commit `.env.example` so other developers know which variables are required.
-- ChatGPT Plus is separate from API credits. A ChatGPT Plus subscription does not provide OpenRouter API credits.
-- OpenRouter paid models require credits or a valid paid configuration.
-- The backend validates `OPENROUTER_API_KEY` at startup.
-
-Frontend environment:
-
-```env
-VITE_API_URL=http://127.0.0.1:8000
-```
-
-## Backend Setup
-
-From the root `code mentor` folder:
-
-```powershell
-cd backend
-python -m venv venv
-venv\Scripts\activate
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env
+
+cd ..\frontend
+npm install
 ```
 
-Edit `backend\.env` and set your OpenRouter key.
-
-Run the backend:
+Start the services in separate terminals:
 
 ```powershell
-uvicorn main:app --reload
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
-
-The backend should start at:
-
-```text
-http://127.0.0.1:8000
-```
-
-This project currently uses `backend/main.py`. If you try:
-
-```powershell
-uvicorn app.main:app --reload
-```
-
-and receive `ModuleNotFoundError: No module named app`, verify whether your project actually has:
-
-- `backend/app/main.py`
-- `backend/app/__init__.py`
-
-For this repository, run the command from the `backend` folder and use:
-
-```powershell
-uvicorn main:app --reload
-```
-
-## Frontend Setup
-
-From the root `code mentor` folder:
 
 ```powershell
 cd frontend
-npm install
-npm run dev
+npm run dev -- --host 127.0.0.1
 ```
 
-The Vite frontend runs at:
+## Environment configuration
 
-```text
-http://localhost:5173
-```
+Copy the examples and fill them locally. Never commit `.env` files.
 
-or:
-
-```text
-http://127.0.0.1:5173
-```
-
-## Running the Full Project
-
-1. Start the backend first.
-2. Start the frontend second.
-3. Open the Vite frontend URL in your browser.
-4. Paste code into the editor.
-5. Choose the language.
-6. Click **Analyze**.
-7. Read the explanation on the homepage.
-8. Open the result sections for bugs, optimization, complexity, flowchart syntax, and interview questions.
-
-## API Endpoints
-
-Routes are registered in `backend/routes/__init__.py`. The API prefix is `/api`.
-
-| Method | Endpoint | Status | Purpose |
-| --- | --- | --- | --- |
-| GET | `/health` | Working | Health check |
-| POST | `/api/analyze` | Working | Full analysis pipeline |
-| POST | `/api/explain` | Working | AI code explanation |
-| POST | `/api/bugs` | Working | Static bug/style/security analysis |
-| POST | `/api/optimize` | Working | AI optimization and complexity comparison |
-| POST | `/api/chat` | Working | AI mentor chat |
-| `/api/interview` | Partial | Router exists, no active endpoint currently |
-| `/api/history` | Partial | Router exists, no active endpoint currently |
-
-### GET `/health`
-
-Example response:
-
-```json
-{
-  "status": "healthy",
-  "app": "CodeMentor AI"
-}
-```
-
-### POST `/api/analyze`
-
-Example request:
-
-```json
-{
-  "code": "print('Hello World')",
-  "language": "python"
-}
-```
-
-The request body is validated by Pydantic:
-
-- `code`: required string, 1 to 50,000 characters
-- `language`: required string, 1 to 50 characters
-
-Example response shape:
-
-```json
-{
-  "success": true,
-  "partial": false,
-  "data": {
-    "analysis": {
-      "bugs": [],
-      "security": [],
-      "style": []
-    },
-    "explanation": {
-      "summary": "...",
-      "how_it_works": "...",
-      "key_concepts": [],
-      "tips": []
-    },
-    "interview": {
-      "success": true,
-      "count": 5,
-      "questions": [
-        {
-          "question": "...",
-          "answer": "...",
-          "difficulty": "easy"
-        }
-      ]
-    },
-    "optimization": {
-      "optimized_code": "...",
-      "difficulty_level": "Medium",
-      "flowchart_syntax": "...",
-      "improvements": [],
-      "complexity_comparison": {
-        "original": {
-          "time": "",
-          "space": "",
-          "notes": ""
-        },
-        "optimized": {
-          "time": "",
-          "space": "",
-          "notes": ""
-        },
-        "verdict": ""
-      }
-    }
-  },
-  "errors": {},
-  "providers": {
-    "openrouter": "success",
-    "analyzer": "success"
-  },
-  "explanation": {},
-  "bugs": {},
-  "optimization": {},
-  "interview_questions": {}
-}
-```
-
-The top-level `explanation`, `bugs`, `optimization`, and `interview_questions` fields are kept for frontend compatibility.
-
-### POST `/api/chat`
-
-Example request:
-
-```json
-{
-  "message": "Explain this code",
-  "currentCode": "print('Hello World')",
-  "language": "python",
-  "previousAnalysis": "Optional previous analysis summary"
-}
-```
-
-Example response shape:
-
-```json
-{
-  "success": true,
-  "service": "openrouter",
-  "action": "mentor_chat",
-  "language": "python",
-  "data": {
-    "reply": "...",
-    "follow_up_questions": [],
-    "resources": [],
-    "mode": "code_context"
-  }
-}
-```
-
-## AI Working Flow
-
-1. User submits code from the frontend.
-2. Frontend sends `code` and `language` to the FastAPI backend.
-3. Backend validates the request with Pydantic.
-4. Static analyzer checks Python code with pylint, flake8, and bandit.
-5. Backend sends task-specific prompts to OpenRouter for explanation, interview questions, and optimization.
-6. OpenRouter returns AI output.
-7. Backend parses and repairs JSON where possible.
-8. Backend returns a structured response with section-level success or error data.
-9. Frontend displays each section in the appropriate panel.
-
-## Error Handling
-
-Common errors and fixes:
-
-| Error | Meaning | Fix |
-| --- | --- | --- |
-| Missing `OPENROUTER_API_KEY` | Backend cannot authenticate with OpenRouter | Add a valid key to `backend/.env` |
-| `401` invalid API key | OpenRouter rejected the key | Check the key and environment loading |
-| `402` credits required | Paid model or provider requires credits | Use `openrouter/free` or add OpenRouter credits |
-| `429` rate limit | Free model/provider is rate limited | Wait and retry later |
-| Invalid JSON from free models | Free model returned malformed structured output | Backend attempts JSON repair and section fallback |
-| Empty AI response | Model returned no content | Backend retries once with a shorter prompt |
-| `ModuleNotFoundError: No module named app` | Wrong Uvicorn module path | Use `uvicorn main:app --reload` from `backend` |
-| CORS error from Vite | Frontend origin not allowed | Use `http://localhost:5173` or `http://127.0.0.1:5173` |
-
-Section-level error handling means `/api/analyze` can still return useful results when one AI section fails.
-
-## Model Configuration
-
-For free testing:
+Backend `.env`:
 
 ```env
-OPENROUTER_MODEL=openrouter/free
+PRIMARY_AI_PROVIDER=gemini
+ENABLE_AI_FALLBACK=true
+AI_REQUEST_TIMEOUT=35
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+NVIDIA_API_KEY=your_nvidia_api_key_here
+NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_ANON_KEY=your_supabase_publishable_key_here
 ```
 
-For better paid quality:
+Frontend `.env`:
 
 ```env
-OPENROUTER_MODEL=openai/gpt-4.1-mini
+VITE_API_URL=http://127.0.0.1:8000
+VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+VITE_SUPABASE_ANON_KEY=your_supabase_publishable_key_here
 ```
 
-Free models may produce weaker or incomplete output and are more likely to return invalid JSON. Paid models are recommended for stable JSON responses, code explanation, optimization, bug reasoning, and interview-question generation.
+`VITE_SUPABASE_ANON_KEY` and `SUPABASE_ANON_KEY` use the Supabase Publishable key despite the legacy variable name. Never place a Supabase Secret key, service-role key, database password, Gemini key, or NVIDIA key in frontend variables.
 
-## Development Notes
+## Supabase setup
 
-- Groq has been removed.
-- The backend uses OpenRouter only.
-- `backend/utils/gemini_service.py` is a compatibility wrapper around `OpenRouterService` so older imports continue to work.
-- Keep backend response schemas consistent with `frontend/src/types/api.ts`.
-- Do not log API keys.
-- Do not hardcode secrets.
-- Do not commit `.env`.
-- Keep route behavior stable when changing service internals.
+1. Create or select a Supabase project.
+2. Put the project URL and Publishable key in the local environment files above.
+3. Run `backend/database/migrations/001_initial_schema.sql` in the Supabase SQL Editor.
+4. Confirm the five tables exist: `profiles`, `conversations`, `chat_messages`, `code_analysis`, and `search_history`.
+5. Confirm RLS remains enabled and the authenticated own-row policies are present.
+6. Start the backend and verify `/health/db`.
 
-## Future Improvements
+The migration creates user ownership constraints, timestamps, indexes, profile signup trigger behavior, and authenticated-only RLS policies. Chat messages use a composite conversation/user foreign key to prevent cross-user message injection.
 
-- Authentication
-- Persistent history saving
-- Database integration
-- User accounts
-- Better editor workflows
-- Streaming AI responses
-- Caching repeated analysis
-- Lazy loading expensive result sections
-- Export analysis report as PDF
-- Dedicated interview endpoint implementation
-- Production deployment documentation
+## Authentication and persistence
 
-## License
+The browser client persists the Supabase Auth session and attaches its current access token to backend API requests. Protected backend routes validate the token through Supabase Auth and derive the user identity from the verified token.
 
-MIT License
+Authenticated users can:
 
-Add your license text here.
+- create, list, load, rename, and delete conversations;
+- save and retrieve user-owned chat messages;
+- save, list, load, and delete code-analysis history;
+- view activity history.
+
+Guests can use the AI analysis and mentor chat features, but their chat is session-only and is not written to Supabase.
+
+## API endpoints
+
+Health:
+
+- `GET /health`
+- `GET /health/db`
+
+AI:
+
+- `POST /api/analyze`
+- `POST /api/explain`
+- `POST /api/bugs`
+- `POST /api/optimize`
+- `POST /api/interview`
+- `POST /api/chat`
+
+Authenticated conversations:
+
+- `GET|POST /api/conversations`
+- `GET|PATCH|DELETE /api/conversations/{conversation_id}`
+- `GET|POST /api/conversations/{conversation_id}/messages`
+
+Authenticated history:
+
+- `GET|PATCH /api/history/profile`
+- `GET|POST /api/history/analyses`
+- `GET|DELETE /api/history/analyses/{analysis_id}`
+- `GET /api/history/activity`
+
+## AI provider routing
+
+`backend/utils/ai_service.py` owns provider selection. Gemini is tried first when `PRIMARY_AI_PROVIDER=gemini`. When fallback is enabled, NVIDIA Nemotron is tried after provider connection failures, timeouts, rate limits, unavailable models, empty responses, invalid JSON, or schema-invalid responses. NVIDIA requests disable thinking mode where required for structured responses. Route modules keep the provider-neutral response contract.
+
+## Testing
+
+Frontend production build:
+
+```powershell
+npm --prefix frontend run build
+```
+
+Backend syntax check:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m compileall -q backend
+```
+
+Smoke checks:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:8000/health
+Invoke-WebRequest http://127.0.0.1:8000/health/db
+```
+
+Do not create real test accounts or run destructive persistence tests against real user data without a dedicated test account and explicit authorization.
+
+## Security practices
+
+- `.env` files, virtual environments, `node_modules`, build output, logs, caches, and local database files are ignored.
+- Only Publishable Supabase keys may appear in browser configuration.
+- Supabase Secret/service-role keys remain backend-only and are not required by the normal application path.
+- Backend identity comes from the verified JWT, not a client-provided user ID.
+- Database access is scoped through the caller JWT so PostgreSQL RLS evaluates `auth.uid()`.
+- No credentials are stored in this README or the example files.
+
+## Future improvements
+
+These are not implemented in the current project and are intentionally left as future work:
+
+- shared AI response caching;
+- expanded static analysis for non-Python languages;
+- automated browser regression coverage against a reachable staging URL;
+- production deployment configuration and observability;
+- pagination and virtualized rendering for very large histories.

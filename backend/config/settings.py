@@ -25,8 +25,8 @@ _PLACEHOLDER_VALUES = {
     "",
     "changeme",
     "your_api_key",
-    "your_openrouter_api_key",
-    "your_openrouter_api_key_here",
+    "your_gemini_api_key_here",
+    "your_nvidia_api_key_here",
     "your_key_here",
     "xxx",
 }
@@ -43,8 +43,8 @@ def _is_placeholder(value: str) -> bool:
 
 # Map Python field names → .env variable names (for error messages)
 ENV_NAMES = {
-    "openrouter_api_key": "OPENROUTER_API_KEY",
-    "mongodb_uri": "MONGODB_URI",
+    "gemini_api_key": "GEMINI_API_KEY",
+    "nvidia_api_key": "NVIDIA_API_KEY",
 }
 
 
@@ -63,25 +63,30 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
     api_prefix: str = "/api"
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # --- Secrets (required) ---
-    openrouter_api_key: str = Field(
-        ...,
-        min_length=1,
-        description="OpenRouter API key",
-    )
+    # --- AI providers ---
+    primary_ai_provider: str = "gemini"
+    enable_ai_fallback: bool = True
+    ai_request_timeout: float = Field(default=35.0, ge=5.0, le=120.0, description="Per-provider request timeout in seconds")
+    gemini_api_key: str | None = Field(default=None, description="Google Gemini API key")
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    nvidia_api_key: str | None = Field(default=None, description="NVIDIA API key")
+    nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
 
-    # --- Database (optional until history feature is implemented) ---
-    mongodb_uri: str | None = Field(
-        default=None,
-        description="MongoDB connection URI (optional)",
-    )
+    # --- Supabase PostgreSQL & Auth (optional at startup; required for persistent data) ---
+    supabase_url: str | None = Field(default=None, description="Supabase project URL")
+    supabase_anon_key: str | None = Field(default=None, description="Supabase public anon key")
+    supabase_service_role_key: str | None = Field(default=None, description="Optional backend-only service role key")
+    supabase_jwt_secret: str | None = Field(default=None, description="Optional legacy HS256 JWT secret")
+    database_url: str | None = Field(default=None, description="Optional direct PostgreSQL URI for migration tooling")
 
-    # --- OpenRouter ---
-    ai_provider: str = "OpenRouter"
-    openrouter_model: str = "openrouter/free"
-    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    @property
+    def supabase_configured(self) -> bool:
+        """True when both SUPABASE_URL and SUPABASE_ANON_KEY are configured."""
+        return bool((self.supabase_url or "").strip() and (self.supabase_anon_key or "").strip())
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -92,64 +97,18 @@ class Settings(BaseSettings):
             if origin.strip()
         ]
 
-    @property
-    def mongodb_enabled(self) -> bool:
-        """True when a usable MongoDB URI is configured."""
-        return bool(self.mongodb_uri)
-
-    @field_validator("mongodb_uri", mode="before")
+    @field_validator("gemini_api_key", "nvidia_api_key", mode="before")
     @classmethod
-    def empty_mongodb_to_none(cls, value: str | None) -> str | None:
-        """Treat missing or blank MONGODB_URI as not configured."""
-        if value is None:
+    def validate_api_key(cls, value: str | None, info) -> str | None:
+        """Normalize optional provider keys and reject obvious placeholders."""
+        if value is None or not str(value).strip():
             return None
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
-
-    @field_validator("openrouter_api_key")
-    @classmethod
-    def validate_api_key(cls, value: str, info) -> str:
-        """Ensure API keys are present and not placeholder text."""
         env_name = ENV_NAMES.get(info.field_name, info.field_name.upper())
         cleaned = value.strip()
-
-        if not cleaned:
-            raise ValueError(f"{env_name} is required and cannot be empty")
-
         if _is_placeholder(cleaned):
             raise ValueError(f"{env_name} still contains a placeholder value")
-
         if len(cleaned) < 10:
             raise ValueError(f"{env_name} looks too short — check that it is correct")
-
-        return cleaned
-
-    @field_validator("mongodb_uri")
-    @classmethod
-    def validate_mongodb_uri(cls, value: str | None) -> str | None:
-        """Validate MongoDB URI when provided; ignore placeholders."""
-        if value is None:
-            return None
-
-        cleaned = value.strip()
-        if not cleaned:
-            return None
-
-        if _is_placeholder(cleaned):
-            logger.warning(
-                "MONGODB_URI contains a placeholder value — "
-                "MongoDB history is disabled."
-            )
-            return None
-
-        valid_prefixes = ("mongodb://", "mongodb+srv://")
-        if not cleaned.startswith(valid_prefixes):
-            logger.warning(
-                "MONGODB_URI must start with mongodb:// or mongodb+srv:// — "
-                "MongoDB history is disabled."
-            )
-            return None
 
         return cleaned
 
@@ -158,15 +117,12 @@ def _load_env_file() -> None:
     """Load .env from the backend folder (does not override existing env vars)."""
     if ENV_FILE.exists():
         load_dotenv(ENV_FILE, override=False)
-    elif not any(
-        key in __import__("os").environ
-        for key in ("OPENROUTER_API_KEY",)
-    ):
+    elif not any(key in __import__("os").environ for key in ("GEMINI_API_KEY", "NVIDIA_API_KEY")):
         raise ConfigurationError(
             f"Missing configuration file: {ENV_FILE}",
             details=[
                 "Copy .env.example to .env in the backend folder",
-                "Fill in OPENROUTER_API_KEY",
+                "Fill in GEMINI_API_KEY or NVIDIA_API_KEY",
             ],
         )
 
@@ -198,10 +154,10 @@ def get_settings() -> Settings:
     try:
         _load_env_file()
         settings = Settings()
-        if not settings.mongodb_enabled:
-            logger.warning(
-                "MONGODB_URI is not configured — analysis history persistence "
-                "is disabled. Add MONGODB_URI to .env when MongoDB is ready."
+        if not settings.gemini_api_key and not settings.nvidia_api_key:
+            raise ConfigurationError(
+                "No AI provider key is configured.",
+                details=["Add GEMINI_API_KEY or NVIDIA_API_KEY to backend/.env"],
             )
         return settings
     except ConfigurationError:

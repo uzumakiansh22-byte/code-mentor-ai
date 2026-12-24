@@ -11,6 +11,7 @@ Or with uvicorn directly:
     uvicorn main:app --reload --host 0.0.0.0 --port 8000
 """
 
+import logging
 import sys
 from contextlib import asynccontextmanager
 
@@ -21,14 +22,23 @@ from config.exceptions import ConfigurationError
 from config.settings import ENV_FILE, get_settings
 from routes import register_routes
 
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once at startup and once at shutdown."""
     settings = get_settings()
     print(f"Starting {settings.app_name} (debug={settings.debug})")
-    print("Provider:", settings.ai_provider)
-    print("OpenRouter model:", settings.openrouter_model)
+    print("Primary AI provider:", settings.primary_ai_provider)
+    print("Gemini model:", settings.gemini_model)
+    print("NVIDIA model:", settings.nvidia_model)
+    print("NVIDIA fallback configured:", bool(settings.nvidia_api_key and settings.enable_ai_fallback))
+    print("Supabase database configured:", settings.supabase_configured)
     yield
     print(f"Shutting down {settings.app_name}")
 
@@ -50,10 +60,7 @@ def create_app() -> FastAPI:
 
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ],
+        allow_origins=settings.cors_origins_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

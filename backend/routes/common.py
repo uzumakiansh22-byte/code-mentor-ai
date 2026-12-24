@@ -19,15 +19,25 @@ MAX_ANALYSIS_LENGTH = 20_000
 BASE_STATUS_BY_CODE: dict[str, int] = {
     "invalid_input": 400,
     "invalid_parameter": 400,
+    "unauthorized": 401,
+    "invalid_token": 401,
+    "forbidden": 403,
+    "not_found": 404,
+    "conflict": 409,
     "rate_limit": 429,
     "connection_error": 503,
+    "provider_unavailable": 503,
+    "database_not_configured": 503,
+    "auth_unavailable": 503,
+    "timeout": 504,
     "api_error": 502,
+    "database_error": 502,
     "json_parse_error": 502,
     "empty_content": 502,
     "invalid_response": 502,
 }
 
-GEMINI_EXTRA_STATUS_BY_CODE: dict[str, int] = {
+AI_EXTRA_STATUS_BY_CODE: dict[str, int] = {
     "blocked_response": 502,
 }
 
@@ -113,8 +123,8 @@ def service_error_to_http(
 
 
 def gemini_error_to_http(error: ServiceError) -> HTTPException:
-    """Map OpenRouter-backed GeminiServiceError codes to HTTP status codes."""
-    return service_error_to_http(error, extra_status_by_code=GEMINI_EXTRA_STATUS_BY_CODE)
+    """Map provider errors to stable API status codes."""
+    return service_error_to_http(error, extra_status_by_code=AI_EXTRA_STATUS_BY_CODE)
 
 
 def internal_server_error(service: str, message: str, exc: Exception) -> HTTPException:

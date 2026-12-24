@@ -11,6 +11,7 @@ from routes import (
     analyze,
     bugs,
     chatbot,
+    conversations,
     explain,
     health,
     history,
@@ -40,6 +41,7 @@ def register_routes(app: FastAPI) -> None:
     api_router.include_router(optimize.router)
     api_router.include_router(interview.router)
     api_router.include_router(chatbot.router)
+    api_router.include_router(conversations.router)
     api_router.include_router(history.router)
 
     app.include_router(api_router)

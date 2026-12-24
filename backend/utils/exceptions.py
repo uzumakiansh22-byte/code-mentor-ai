@@ -32,17 +32,19 @@ class AnalyzerError(Exception):
 
 
 class GeminiServiceError(Exception):
-    """Raised when the OpenRouter API call or response processing fails."""
+    """Raised when a configured AI provider call or response processing fails."""
 
     def __init__(
         self,
         message: str,
         *,
-        code: str = "gemini_service_error",
+        code: str = "ai_service_error",
+        service: str = "ai",
         details: dict | None = None,
     ) -> None:
         self.message = message
         self.code = code
+        self.service = service
         self.details = details or {}
         super().__init__(message)
 
@@ -50,7 +52,7 @@ class GeminiServiceError(Exception):
         """Format error as a JSON-serializable dictionary."""
         return {
             "success": False,
-            "service": "gemini",
+            "service": self.service,
             "error": {
                 "code": self.code,
                 "message": self.message,

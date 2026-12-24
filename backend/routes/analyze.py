@@ -1,15 +1,18 @@
 """
 POST /api/analyze — full code analysis pipeline.
 
-Runs static analysis and OpenRouter AI sections in parallel.
+Runs static analysis and configurable AI sections in parallel.
 """
 
 import asyncio
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from database.auth import AuthenticatedUser, get_optional_user
+from database.client import get_user_db_client
+from database.repository import DatabaseRepository
 from routes.common import CodeRequest, internal_server_error
 from utils.analyzer import get_code_analyzer
 from utils.exceptions import AnalyzerError, GeminiServiceError
@@ -20,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 def _extract_service_data(response: dict[str, Any]) -> dict[str, Any]:
-    """Return the `data` object from an OpenRouter success envelope."""
+    """Return the `data` object from an AI success envelope."""
     if response.get("success") and isinstance(response.get("data"), dict):
         return response["data"]
     return response
@@ -28,11 +31,14 @@ def _extract_service_data(response: dict[str, Any]) -> dict[str, Any]:
 
 def _log_task_error(label: str, exc: Exception) -> None:
     """Log a task failure without aborting the whole analyze response."""
-    logger.error(
-        "%s task failed during /api/analyze",
-        label,
-        exc_info=(type(exc), exc, exc.__traceback__),
-    )
+    if isinstance(exc, (GeminiServiceError, AnalyzerError)):
+        logger.warning("%s task failed during /api/analyze (%s): %s", label, exc.code, exc.message)
+    else:
+        logger.error(
+            "%s task failed during /api/analyze",
+            label,
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
 
 
 def _error_message(exc: Exception) -> str:
@@ -82,27 +88,26 @@ def _empty_optimization() -> dict[str, Any]:
 
 async def _run_parallel_analysis(code: str, language: str) -> dict[str, Any]:
     """
-    Run analyzer and OpenRouter tasks concurrently.
-
-    All four operations are independent and can execute in parallel.
+    Run static analysis and configurable AI tasks concurrently.
     """
     analyzer = get_code_analyzer()
-    gemini = get_gemini_service()
+    ai_service = get_gemini_service()
 
-    logger.info("Analyzer starts for /api/analyze")
-    analyzer_task = asyncio.to_thread(analyzer.analyze, code, language)
-
-    try:
-        analyzer_result = await analyzer_task
-    except Exception as exc:
-        analyzer_result = exc
+    logger.info("Starting parallel /api/analyze pipeline for language=%s", language)
+    analyzer_result, explain_result, interview_result, optimize_result = await asyncio.gather(
+        asyncio.to_thread(analyzer.analyze, code, language),
+        asyncio.to_thread(ai_service.explain_code, code, language),
+        asyncio.to_thread(ai_service.generate_interview_questions, code, language),
+        asyncio.to_thread(ai_service.optimize_code, code, language),
+        return_exceptions=True,
+    )
 
     errors: dict[str, str] = {}
-    providers = {
-        "openrouter": "skipped",
+    providers: dict[str, Any] = {
+        "ai": "skipped",
         "analyzer": "failed",
     }
-
+    section_providers: dict[str, str] = {}
     data: dict[str, Any] = {}
 
     if isinstance(analyzer_result, Exception):
@@ -114,75 +119,39 @@ async def _run_parallel_analysis(code: str, language: str) -> dict[str, Any]:
         providers["analyzer"] = "success"
         data["analysis"] = analyzer_result
 
-    openrouter_errors: list[str] = []
-    openrouter_success_count = 0
+    ai_errors: list[str] = []
+    ai_success_count = 0
 
-    logger.info("OpenRouter explanation starts for /api/analyze")
-    try:
-        explain_result = await asyncio.to_thread(gemini.explain_code, code, language)
-    except Exception as exc:
-        explain_result = exc
+    ai_sections = (
+        ("explanation", "AI explanation", explain_result, _empty_explanation),
+        ("interview", "AI interview", interview_result, _empty_interview),
+        ("optimization", "AI optimization", optimize_result, _empty_optimization),
+    )
+    for key, label, result, empty_factory in ai_sections:
+        if isinstance(result, Exception):
+            _log_task_error(label, result)
+            ai_errors.append(f"{'interview_questions' if key == 'interview' else key}: {_error_message(result)}")
+            data[key] = empty_factory()
+        else:
+            provider_used = str(result.get("service") or "ai")
+            section_providers[key] = provider_used
+            ai_success_count += 1
+            data[key] = _extract_service_data(result)
+            logger.info("%s succeeded for /api/analyze (provider=%s)", label, provider_used)
 
-    if isinstance(explain_result, Exception):
-        _log_task_error("OpenRouter explanation", explain_result)
-        openrouter_errors.append(f"explanation: {_error_message(explain_result)}")
-        data["explanation"] = _empty_explanation()
-    else:
-        logger.info("OpenRouter explanation succeeded for /api/analyze")
-        openrouter_success_count += 1
-        data["explanation"] = _extract_service_data(explain_result)
+    providers["ai"] = "success" if ai_success_count else "failed"
+    if section_providers:
+        providers["ai_sections"] = section_providers
 
-    logger.info("OpenRouter interview starts for /api/analyze")
-    try:
-        interview_result = await asyncio.to_thread(
-            gemini.generate_interview_questions,
-            code,
-            language,
-        )
-    except Exception as exc:
-        interview_result = exc
-
-    if isinstance(interview_result, Exception):
-        _log_task_error("OpenRouter interview", interview_result)
-        openrouter_errors.append(f"interview_questions: {_error_message(interview_result)}")
-        data["interview"] = _empty_interview()
-    else:
-        logger.info("OpenRouter interview succeeded for /api/analyze")
-        openrouter_success_count += 1
-        data["interview"] = _extract_service_data(interview_result)
-        logger.info("Interview payload: %s", data["interview"])
-
-    logger.info("OpenRouter optimization starts for /api/analyze")
-    try:
-        optimize_result = await asyncio.to_thread(gemini.optimize_code, code, language)
-    except Exception as exc:
-        optimize_result = exc
-
-    if isinstance(optimize_result, Exception):
-        _log_task_error("OpenRouter optimization", optimize_result)
-        logger.info("OpenRouter failed for /api/analyze")
-        providers["openrouter"] = "failed"
-        errors["openrouter"] = _error_message(optimize_result)
-        data["optimization"] = _empty_optimization()
-    else:
-        logger.info("OpenRouter succeeded for /api/analyze")
-        openrouter_success_count += 1
-        data["optimization"] = _extract_service_data(optimize_result)
-
-    if openrouter_success_count:
-        providers["openrouter"] = "success"
-    else:
-        providers["openrouter"] = "failed"
-
-    if openrouter_errors:
-        errors["openrouter"] = "; ".join(openrouter_errors)
+    if ai_errors:
+        errors["ai"] = "; ".join(ai_errors)
 
     useful_result = any(
         providers[provider] == "success"
-        for provider in ("analyzer", "openrouter")
+        for provider in ("analyzer", "ai")
     )
     if not useful_result:
-        raise RuntimeError("Analyzer and OpenRouter all failed.")
+        raise RuntimeError("Analyzer and all AI providers failed.")
 
     partial = bool(errors)
 
@@ -204,19 +173,47 @@ async def _run_parallel_analysis(code: str, language: str) -> dict[str, Any]:
     "",
     summary="Full code analysis",
     description=(
-        "Run static analysis and OpenRouter explanation, interview questions, "
+        "Run static analysis and AI explanation, interview questions, "
         "and optimization in parallel."
     ),
 )
-async def analyze_code(request: CodeRequest) -> dict[str, Any]:
+async def analyze_code(
+    request: CodeRequest,
+    user: AuthenticatedUser | None = Depends(get_optional_user),
+) -> dict[str, Any]:
     """
     Flow:
         1. Validate language + code (Pydantic)
-        2. Run analyzer + OpenRouter concurrently
-        3. Merge into a single dashboard response
+        2. Run analyzer + AI provider tasks in parallel
+        3. Persist result for authenticated users (best-effort)
+        4. Merge into a single dashboard response
     """
     try:
-        return await _run_parallel_analysis(request.code, request.language)
+        response = await _run_parallel_analysis(request.code, request.language)
+        if user is not None:
+            try:
+                repo = DatabaseRepository(get_user_db_client(user.access_token), user)
+                saved = await asyncio.to_thread(
+                    repo.save_code_analysis,
+                    analysis_type="full",
+                    programming_language=request.language,
+                    input_code=request.code,
+                    result=response,
+                )
+                await asyncio.to_thread(
+                    repo.log_activity,
+                    activity_type="analysis",
+                    input_data={"language": request.language, "code_length": len(request.code)},
+                    output_data={
+                        "analysis_id": saved.get("id"),
+                        "partial": response.get("partial", False),
+                        "providers": response.get("providers", {}),
+                    },
+                )
+                response["saved_analysis_id"] = saved.get("id")
+            except Exception as db_exc:
+                logger.warning("Could not persist analysis for user: %s", type(db_exc).__name__)
+        return response
     except HTTPException:
         raise
     except Exception as exc:
